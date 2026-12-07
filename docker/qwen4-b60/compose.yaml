@@ -1,0 +1,50 @@
+services:
+  vllm:
+    image: vllm-xpu-qwen4:pr71939-392c2c4
+    container_name: qwen4-35b-vllm-dualb60
+    restart: "no"
+
+    privileged: true
+    devices:
+      - /dev/dri:/dev/dri
+    shm_size: "32g"
+
+    ports:
+      - "9014:8000"
+
+    volumes:
+      - ./models:/models:ro
+      - ./cache:/root/.cache
+      - /dev/dri/by-path:/dev/dri/by-path:ro
+
+    env_file: .env
+    environment:
+      HF_HUB_OFFLINE: "1"
+      VLLM_WORKER_MULTIPROC_METHOD: spawn
+      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+      CCL_TOPO_P2P_ACCESS: "1"
+      VLLM_SPARSE_INDEXER_MAX_LOGITS_MB: "32"
+      VLLM_RELOAD_MODE: "layerwise"
+
+    entrypoint: ["bash", "-c", "exec vllm serve \"$$@\" --api-key=\"$$QWEN4_API_KEY\"", "vllm"]
+    command:
+      - /models/Qwen4-35B-A3B-FP8
+      - --served-model-name=qwen4-35b-a3b
+      - --host=0.0.0.0
+      - --port=8000
+      - --tensor-parallel-size=2
+      - --compilation-config={"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","max_cudagraph_capture_size":24}
+      - --gpu-memory-utilization=0.95
+      - --max-model-len=65536
+      - --max-num-seqs=4
+      - --max-num-batched-tokens=512
+      - --enable-prefix-caching
+      - --kv-cache-dtype=fp8_e4m3
+      - --mamba-ssm-cache-dtype=float16
+      - --attention-config.indexer_kv_dtype=fp8
+      - --speculative-config={"method":"mtp","num_speculative_tokens":2,"index_share_for_mtp_iteration":false}
+      - --language-model-only
+      - --enable-auto-tool-choice
+      - --tool-call-parser=qwen4
+      - --reasoning-parser=qwen4
+      - --trust-remote-code
